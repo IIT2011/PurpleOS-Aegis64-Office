@@ -1,0 +1,154 @@
+diff --git a/configure.ac b/configure.ac
+index 65fda24c5..0859596fc 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -5623,6 +5623,29 @@ freebsd*)
+     esac
+     ;;
+ 
++purpleos*)
++    COM=GCC
++    GUIBASE=headless
++    RTL_OS=PurpleOS
++    OS=PURPLEOS
++    P_SEP=:
++    test_cups=no
++    test_dbus=no
++    enable_online_update=no
++    using_freetype_fontconfig=yes
++
++    case "$host_cpu" in
++    x86_64|amd64)
++        CPUNAME=X86_64
++        RTL_ARCH=X86_64
++        PLATFORMID=purpleos_x86_64
++        ;;
++    *)
++        AC_MSG_ERROR([Unsupported Purple OS CPU: $host_cpu])
++        ;;
++    esac
++    ;;
++
+ haiku*)
+     COM=GCC
+     GUIBASE=haiku
+diff --git a/desktop/source/app/lockfile2.cxx b/desktop/source/app/lockfile2.cxx
+index caac3a4c8..d80a0827a 100644
+--- a/desktop/source/app/lockfile2.cxx
++++ b/desktop/source/app/lockfile2.cxx
+@@ -29,6 +29,10 @@ namespace desktop {
+ 
+ bool Lockfile_execWarning( Lockfile const * that )
+ {
++#ifdef PURPLEOS
++    (void)that;
++    return true;
++#else
+     // read information from lock
+     OUString aLockname = that->m_aLockname;
+     Config aConfig(aLockname);
+@@ -54,6 +58,7 @@ bool Lockfile_execWarning( Lockfile const * that )
+     xBox->set_primary_text(aMsgText);
+     // do it
+     return xBox->run() == RET_YES;
++#endif
+ }
+ 
+ }
+diff --git a/desktop/source/app/officeipcthread.cxx b/desktop/source/app/officeipcthread.cxx
+index b31eec921..84e7e5c8b 100644
+--- a/desktop/source/app/officeipcthread.cxx
++++ b/desktop/source/app/officeipcthread.cxx
+@@ -669,7 +669,7 @@ RequestHandler::Status RequestHandler::Enable(bool ipc)
+     if( pGlobal.is() )
+         return IPC_STATUS_OK;
+ 
+-#if !HAVE_FEATURE_DESKTOP || HAVE_FEATURE_MACOSX_SANDBOX || defined(__EMSCRIPTEN__)
++#if !HAVE_FEATURE_DESKTOP || HAVE_FEATURE_MACOSX_SANDBOX || defined(__EMSCRIPTEN__) || defined(PURPLEOS)
+     ipc = false;
+ #endif
+ 
+diff --git a/desktop/source/app/userinstall.cxx b/desktop/source/app/userinstall.cxx
+index 9deea8b7d..ca5166da5 100644
+--- a/desktop/source/app/userinstall.cxx
++++ b/desktop/source/app/userinstall.cxx
+@@ -27,7 +27,7 @@
+ #include <officecfg/Setup.hxx>
+ #include <osl/file.h>
+ #include <osl/file.hxx>
+-#if defined ANDROID || defined IOS || defined __EMSCRIPTEN__
++#if defined ANDROID || defined IOS || defined __EMSCRIPTEN__ || defined PURPLEOS
+ #include <rtl/bootstrap.hxx>
+ #endif
+ #include <rtl/ustring.hxx>
+@@ -40,7 +40,7 @@ namespace desktop::userinstall {
+ 
+ namespace {
+ 
+-#if !(defined ANDROID || defined IOS || defined __EMSCRIPTEN__)
++#if !(defined ANDROID || defined IOS || defined __EMSCRIPTEN__ || defined PURPLEOS)
+ osl::FileBase::RC copyRecursive(
+     OUString const & srcUri, OUString const & dstUri)
+ {
+@@ -104,7 +104,7 @@ Status create(OUString const & uri) {
+     if (e != osl::FileBase::E_None && e != osl::FileBase::E_EXIST) {
+         return ERROR_OTHER;
+     }
+-#if !(defined ANDROID || defined IOS || defined __EMSCRIPTEN__)
++#if !(defined ANDROID || defined IOS || defined __EMSCRIPTEN__ || defined PURPLEOS)
+ #if defined UNIX
+     // Set safer permissions for the user directory by default:
+     osl::File::setAttributes(
+diff --git a/vcl/Module_vcl.mk b/vcl/Module_vcl.mk
+index 328b823a6..ec30236da 100644
+--- a/vcl/Module_vcl.mk
++++ b/vcl/Module_vcl.mk
+@@ -323,3 +323,9 @@ endif
+ endif
+ 
+ # vim: set noet sw=4 ts=4:
++
++ifeq ($(OS),PURPLEOS)
++$(eval $(call gb_Module_add_targets,vcl,\
++    Library_vclplug_purpleos \
++))
++endif
+diff --git a/vcl/headless/svpinst.cxx b/vcl/headless/svpinst.cxx
+index 14489d7ac..eb167ff35 100644
+--- a/vcl/headless/svpinst.cxx
++++ b/vcl/headless/svpinst.cxx
+@@ -97,8 +97,10 @@ SvpSalInstance::SvpSalInstance(std::unique_ptr<SalYieldMutex> pMutex, SalData* p
+     if( s_pDefaultInstance == nullptr )
+         s_pDefaultInstance = this;
+ #if !defined(ANDROID) && !defined(IOS) && !defined(__EMSCRIPTEN__) && !defined(_WIN32)
++#ifndef PURPLEOS
+     pthread_atfork(nullptr, nullptr, atfork_child);
+ #endif
++#endif
+ #if defined __EMSCRIPTEN__
+     ImplGetSVData()->maAppData.m_bUseSystemLoop = true;
+ #endif
+diff --git a/vcl/unx/generic/font/fontconfig.cxx b/vcl/unx/generic/font/fontconfig.cxx
+index 2ba01303a..8b2dadc02 100644
+--- a/vcl/unx/generic/font/fontconfig.cxx
++++ b/vcl/unx/generic/font/fontconfig.cxx
+@@ -214,6 +214,19 @@ FontCfgWrapper::FontCfgWrapper()
+     , m_bRestrictFontSetToApplicationFonts(false)
+ {
+     FcInit();
++#ifdef PURPLEOS
++    if (FcConfig* pConfig = FcConfigGetCurrent())
++    {
++        static const char* const kPurpleOSFontDirs[] = {
++            "/System/Fonts",
++            "/System/Core/Fonts",
++            "share/fonts/truetype",
++            "share/fonts/opentype",
++        };
++        for (const char* pDir : kPurpleOSFontDirs)
++            FcConfigAppFontAddDir(pConfig, reinterpret_cast<const FcChar8*>(pDir));
++    }
++#endif
+ }
+ 
+ #ifndef FC_FONT_WRAPPER

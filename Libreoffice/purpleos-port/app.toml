@@ -1,0 +1,12 @@
+id = "org.libreoffice"
+name = "LibreOffice"
+version = "26.2.0"
+author = "The Document Foundation (Purple OS port)"
+description = "Full LibreOffice suite (Writer, Calc, Impress, Draw, Math, Base) running natively on Purple OS"
+capabilities = "0x0e"
+priority = 2
+width = 1280
+height = 800
+stack = 2097152
+license = "MPL-2.0"
+category = "Office"
