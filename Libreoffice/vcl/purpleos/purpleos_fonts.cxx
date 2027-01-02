@@ -14,6 +14,9 @@ std::vector<std::string> defaultFontDirectories()
     return {
         "/System/Fonts",
         "/System/Core/Fonts",
+        "/lo/share/fonts/truetype",
+        "/lo/share/fonts/opentype",
+        "/lo/program/resource/common/fonts",
         "share/fonts/truetype",
         "share/fonts/opentype",
     };

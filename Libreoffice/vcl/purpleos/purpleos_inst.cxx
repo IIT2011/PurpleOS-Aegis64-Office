@@ -16,7 +16,9 @@
 #include <vcl/svapp.hxx>
 #include <rtl/ustring.hxx>
 #include <cairo.h>
+#include <cstdlib>
 #include <time.h>
+#include <unistd.h>
 
 #include "purpleos_appbar.hxx"
 #include "purpleos_bridge.h"
@@ -259,6 +261,11 @@ public:
     explicit PurpleOSSalInstance(std::unique_ptr<SalYieldMutex> pMutex)
         : SvpSalInstance(std::move(pMutex), new GenericUnixSalData)
     {
+        if (access("/lo/share/fonts/truetype/fc_local.conf", R_OK) == 0)
+        {
+            setenv("FONTCONFIG_FILE", "/lo/share/fonts/truetype/fc_local.conf", 0);
+            setenv("FONTCONFIG_PATH", "/lo/share/fonts/truetype", 0);
+        }
     }
 
     ~PurpleOSSalInstance() override
