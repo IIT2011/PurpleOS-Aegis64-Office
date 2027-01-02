@@ -22,6 +22,7 @@ $(eval $(call gb_Executable_use_libraries,soffice_bin,\
     $(if $(ENABLE_RUST_UNO),rust_uno-cpp) \
     sal \
     sofficeapp \
+    $(if $(filter PURPLEOS,$(OS)),vclplug_purpleos) \
 ))
 
 $(eval $(call gb_Executable_add_cobjects,soffice_bin,\

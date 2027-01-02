@@ -251,6 +251,16 @@ bool VtableFactory::createBlock(Block &block, sal_Int32 slotCount) const
     block.size = (size + (pagesize - 1)) & ~(pagesize - 1);
     block.fd = -1;
 
+#ifdef PURPLEOS
+    block.start = block.exec = mmap(
+        nullptr, block.size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+    if (block.start == MAP_FAILED) {
+        block.start = block.exec = nullptr;
+        return false;
+    }
+    return true;
+#endif
+
     // Try non-doublemmaped allocation first:
     block.start = block.exec = rtl_arena_alloc(m_arena, &block.size);
     if (block.start != nullptr) {
@@ -325,6 +335,10 @@ bool VtableFactory::createBlock(Block &block, sal_Int32 slotCount) const
 }
 
 void VtableFactory::freeBlock(Block const & block) const {
+#ifdef PURPLEOS
+    if (block.start) munmap(block.start, block.size);
+    return;
+#endif
     //if the double-map failed we were allocated on the arena
     if (block.fd == -1 && block.start == block.exec && block.start != nullptr)
         rtl_arena_free(m_arena, block.start, block.size);
@@ -385,6 +399,9 @@ sal_Int32 VtableFactory::createVtables(
                         vtableOffset);
                 }
                 flushCode(codeBegin, code);
+#ifdef PURPLEOS
+                mprotect(block.start, block.size, PROT_READ | PROT_EXEC);
+#endif
 #ifdef USE_DOUBLE_MMAP
                 //Finished generating block, swap writable pointer with executable
                 //pointer

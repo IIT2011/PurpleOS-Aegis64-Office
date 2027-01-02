@@ -663,8 +663,9 @@ rtlBootstrapHandle SAL_CALL rtl_bootstrap_args_open(rtl_uString * pIniName)
     {
         FileStatus status(osl_FileStatus_Mask_FileURL);
         DirectoryItem dirItem;
-        if (DirectoryItem::get(originalIniName, dirItem) != DirectoryItem::E_None ||
-            dirItem.getFileStatus(status) != DirectoryItem::E_None)
+        auto rc1 = DirectoryItem::get(originalIniName, dirItem);
+        auto rc2 = (rc1 == DirectoryItem::E_None) ? dirItem.getFileStatus(status) : rc1;
+        if (rc1 != DirectoryItem::E_None || rc2 != DirectoryItem::E_None)
         {
             return nullptr;
         }

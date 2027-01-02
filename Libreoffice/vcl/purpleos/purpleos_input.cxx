@@ -115,6 +115,13 @@ TranslatedKey translateKey(uint32_t purpleCode, uint32_t purpleMods)
         out.charCode = static_cast<uint16_t>(purpleCode);
         return out;
     }
+    /* ASCII control bytes (Ctrl+A..Z, excluding BS/TAB/LF/CR already handled above) */
+    if (purpleCode >= 1 && purpleCode <= 26)
+    {
+        out.vclKeyCode = static_cast<uint16_t>((LO_KEY_A + (purpleCode - 1)) | LO_KEY_MOD1 | mods);
+        out.charCode = 0;
+        return out;
+    }
     return out;
 }
 

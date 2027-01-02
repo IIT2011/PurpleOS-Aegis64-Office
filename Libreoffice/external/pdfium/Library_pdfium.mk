@@ -761,7 +761,7 @@ $(eval $(call gb_Library_add_generated_exception_objects,pdfium,\
 ))
 endif
 
-ifneq (,$(filter LINUX FREEBSD OPENBSD,$(OS)))
+ifneq (,$(filter LINUX FREEBSD OPENBSD PURPLEOS,$(OS)))
 # fxge
 $(eval $(call gb_Library_add_generated_exception_objects,pdfium,\
     UnpackedTarball/pdfium/core/fxge/linux/fx_linux_impl \

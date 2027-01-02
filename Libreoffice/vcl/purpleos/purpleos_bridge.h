@@ -39,27 +39,23 @@ enum PurpleOSSyscall : uint64_t {
     PURPLE_SYS_AUDIO_PCM            = 0x1124,
 };
 
-/* Window event kinds returned by PURPLE_SYS_WINDOW_POLL. */
+/* Window event kinds returned by PURPLE_SYS_WINDOW_POLL (src/compositor/client.rs). */
 enum PurpleOSEventKind : uint32_t {
-    PURPLE_EV_NONE      = 0,
-    PURPLE_EV_KEY_DOWN  = 1,
-    PURPLE_EV_KEY_UP    = 2,
-    PURPLE_EV_MOUSE_MOV = 3,
-    PURPLE_EV_MOUSE_DN  = 4,
-    PURPLE_EV_MOUSE_UP  = 5,
-    PURPLE_EV_SCROLL    = 6,
-    PURPLE_EV_RESIZE    = 7,
-    PURPLE_EV_CLOSE     = 8,
-    PURPLE_EV_FOCUS_IN  = 9,
-    PURPLE_EV_FOCUS_OUT = 10,
+    PURPLE_EV_NONE        = 0,
+    PURPLE_EV_POINTER     = 1,
+    PURPLE_EV_KEY         = 2,
+    PURPLE_EV_FOCUS       = 3,
+    PURPLE_EV_CLOSE       = 4,
+    PURPLE_EV_RESIZE      = 5,
+    PURPLE_EV_OVERFLOW    = 6,
+    PURPLE_EV_MENU_ACTION = 7,
 };
 
 struct PurpleOSEvent {
     uint32_t kind;
-    int32_t  x;
-    int32_t  y;
-    uint32_t code;      /* keycode, mouse button, or scroll delta */
-    uint32_t modifiers; /* shift/ctrl/alt bitmask */
+    uint32_t arg1;
+    uint32_t arg2;
+    uint32_t arg3;
 };
 
 static inline int64_t purpleos_syscall3(uint64_t nr, uint64_t a0, uint64_t a1, uint64_t a2)

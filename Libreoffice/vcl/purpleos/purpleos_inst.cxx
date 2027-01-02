@@ -13,8 +13,10 @@
 #include <unx/gendata.hxx>
 #include <vcl/event.hxx>
 #include <vcl/keycodes.hxx>
+#include <vcl/svapp.hxx>
 #include <rtl/ustring.hxx>
 #include <cairo.h>
+#include <time.h>
 
 #include "purpleos_appbar.hxx"
 #include "purpleos_bridge.h"
@@ -62,36 +64,91 @@ class PurpleOSSalInstance final : public SvpSalInstance
 
     void presentActiveFrame()
     {
+        cairo_surface_t* bestSurf = nullptr;
+        int bestW = 0, bestH = 0, bestStride = 0;
+        const uint8_t* bestPx = nullptr;
+        int64_t bestArea = 0;
+
         for (SalFrame* pSalFrame : getFrames())
         {
             auto* pFrame = static_cast<SvpSalFrame*>(pSalFrame);
+            if (!pFrame->isVisible())
+                continue;
             cairo_surface_t* pSurf = pFrame->getSurface();
             if (!pSurf)
                 continue;
             const int w = cairo_image_surface_get_width(pSurf);
             const int h = cairo_image_surface_get_height(pSurf);
+            if (w < 64 || h < 64)
+                continue;
+            cairo_surface_flush(pSurf);
             const int stride = cairo_image_surface_get_stride(pSurf);
             const auto* px = cairo_image_surface_get_data(pSurf);
-            if (px && w > 0 && h > 0 && stride >= w * 4)
+            if (px && stride >= w * 4)
             {
-                m_surface.markFullDirty();
-                m_surface.presentArgb32(
-                    px,
-                    static_cast<uint32_t>(w),
-                    static_cast<uint32_t>(h),
-                    static_cast<uint32_t>(stride));
+                const int64_t area = static_cast<int64_t>(w) * static_cast<int64_t>(h);
+                if (area > bestArea)
+                {
+                    bestArea = area;
+                    bestSurf = pSurf;
+                    bestW = w;
+                    bestH = h;
+                    bestStride = stride;
+                    bestPx = px;
+                }
             }
-            break;
+        }
+
+        if (bestSurf && bestPx)
+        {
+            const auto* p32 = reinterpret_cast<const uint32_t*>(bestPx);
+            const size_t stride32 = static_cast<size_t>(bestStride / 4);
+            uint64_t hash = (static_cast<uint64_t>(bestW) << 32) ^ static_cast<uint64_t>(bestH);
+            const int stepY = std::max(1, bestH / 16);
+            const int stepX = std::max(1, bestW / 16);
+            for (int y = 0; y < bestH; y += stepY)
+            {
+                for (int x = 0; x < bestW; x += stepX)
+                {
+                    hash = hash * 1315423911ULL ^ p32[static_cast<size_t>(y) * stride32 + x];
+                }
+            }
+            static uint64_t last_hash = 0;
+            static bool has_presented = false;
+            if (has_presented && hash == last_hash)
+                return;
+            has_presented = true;
+            last_hash = hash;
+
+            m_surface.markFullDirty();
+            m_surface.presentArgb32(
+                bestPx,
+                static_cast<uint32_t>(bestW),
+                static_cast<uint32_t>(bestH),
+                static_cast<uint32_t>(bestStride));
         }
     }
 
     void pumpPurpleOSEvents()
     {
         SvpSalFrame* pTarget = nullptr;
+        int64_t bestArea = 0;
         for (SalFrame* pSalFrame : getFrames())
         {
-            pTarget = static_cast<SvpSalFrame*>(pSalFrame);
-            break;
+            auto* pFrame = static_cast<SvpSalFrame*>(pSalFrame);
+            if (!pFrame->isVisible())
+                continue;
+            cairo_surface_t* pSurf = pFrame->getSurface();
+            if (!pSurf)
+                continue;
+            const int w = cairo_image_surface_get_width(pSurf);
+            const int h = cairo_image_surface_get_height(pSurf);
+            const int64_t area = static_cast<int64_t>(w) * static_cast<int64_t>(h);
+            if (area > bestArea)
+            {
+                bestArea = area;
+                pTarget = pFrame;
+            }
         }
         if (!pTarget)
             return;
@@ -103,72 +160,94 @@ class PurpleOSSalInstance final : public SvpSalInstance
                 SAL_FRAME_POSSIZE_WIDTH | SAL_FRAME_POSSIZE_HEIGHT);
         }
 
+        static uint32_t s_lastButtons = 0;
+        static int32_t s_lastX = -1;
+        static int32_t s_lastY = -1;
+
         PurpleOSEvent ev{};
         while (purpleos_window_poll(&ev) > 0)
         {
             const uint64_t now = purpleos_ticks_ms();
             switch (ev.kind)
             {
-                case PURPLE_EV_KEY_DOWN:
-                case PURPLE_EV_KEY_UP:
+                case PURPLE_EV_KEY:
                 {
-                    const purpleos::TranslatedKey tk = purpleos::translateKey(ev.code, ev.modifiers);
-                    SalKeyEvent aKey{};
-                    aKey.mnCode = tk.vclKeyCode;
-                    aKey.mnCharCode = tk.charCode;
-                    aKey.mnRepeat = 0;
-                    PostEvent(
-                        pTarget,
-                        new SalKeyEvent(aKey),
-                        ev.kind == PURPLE_EV_KEY_DOWN ? SalEvent::KeyInput : SalEvent::KeyUp);
+                    const purpleos::TranslatedKey tk = purpleos::translateKey(ev.arg1, ev.arg2);
+                    if (tk.vclKeyCode != 0 || tk.charCode != 0)
+                    {
+                        SalKeyEvent aKey{};
+                        aKey.mnCode = tk.vclKeyCode;
+                        aKey.mnCharCode = tk.charCode;
+                        aKey.mnRepeat = 0;
+                        pTarget->CallCallback(SalEvent::KeyInput, &aKey);
+                        pTarget->CallCallback(SalEvent::KeyUp, &aKey);
+                    }
                     break;
                 }
-                case PURPLE_EV_MOUSE_MOV:
-                case PURPLE_EV_MOUSE_DN:
-                case PURPLE_EV_MOUSE_UP:
+                case PURPLE_EV_POINTER:
                 {
-                    SalMouseEvent aMouse{};
-                    aMouse.mnTime = now;
-                    aMouse.mnX = ev.x;
-                    aMouse.mnY = ev.y;
-                    aMouse.mnButton = purpleos::translateMouseButton(ev.code);
-                    aMouse.mnCode = purpleos::translateModifiers(ev.modifiers);
-                    const SalEvent eType =
-                        ev.kind == PURPLE_EV_MOUSE_MOV ? SalEvent::MouseMove :
-                        ev.kind == PURPLE_EV_MOUSE_DN  ? SalEvent::MouseButtonDown :
-                                                         SalEvent::MouseButtonUp;
-                    PostEvent(pTarget, new SalMouseEvent(aMouse), eType);
-                    break;
-                }
-                case PURPLE_EV_SCROLL:
-                {
-                    const purpleos::TranslatedWheel tw = purpleos::translateWheel(
-                        ev.x, ev.y, ev.modifiers);
-                    SalWheelMouseEvent aWheel{};
-                    aWheel.mnTime = now;
-                    aWheel.mnX = ev.x;
-                    aWheel.mnY = ev.y;
-                    aWheel.mnDelta = tw.horizontal ? tw.deltaX : tw.deltaY;
-                    aWheel.mnNotchDelta = aWheel.mnDelta > 0 ? 1 : -1;
-                    aWheel.mnScrollLines = 3;
-                    aWheel.mbHorz = tw.horizontal;
-                    aWheel.mnCode = tw.modifiers;
-                    PostEvent(pTarget, new SalWheelMouseEvent(aWheel), SalEvent::WheelMouse);
+                    const int32_t cx = static_cast<int32_t>(ev.arg1);
+                    const int32_t cy = static_cast<int32_t>(ev.arg2);
+                    const uint32_t buttons = ev.arg3 & 0xFFu;
+                    const int8_t scroll = static_cast<int8_t>((ev.arg3 >> 8) & 0xFFu);
+
+                    if (cx != s_lastX || cy != s_lastY)
+                    {
+                        s_lastX = cx;
+                        s_lastY = cy;
+                        SalMouseEvent aMove{};
+                        aMove.mnTime = now;
+                        aMove.mnX = cx;
+                        aMove.mnY = cy;
+                        aMove.mnButton = 0;
+                        aMove.mnCode = purpleos::translateMouseButton(buttons);
+                        pTarget->CallCallback(SalEvent::MouseMove, &aMove);
+                    }
+
+                    const uint32_t changed = buttons ^ s_lastButtons;
+                    for (uint32_t bit : {1u, 2u, 4u})
+                    {
+                        if (changed & bit)
+                        {
+                            SalMouseEvent aBtn{};
+                            aBtn.mnTime = now;
+                            aBtn.mnX = cx;
+                            aBtn.mnY = cy;
+                            aBtn.mnButton = purpleos::translateMouseButton(bit);
+                            aBtn.mnCode = 0;
+                            pTarget->CallCallback(
+                                (buttons & bit) ? SalEvent::MouseButtonDown : SalEvent::MouseButtonUp,
+                                &aBtn);
+                        }
+                    }
+                    s_lastButtons = buttons;
+
+                    if (scroll != 0)
+                    {
+                        const purpleos::TranslatedWheel tw = purpleos::translateWheel(0, scroll, 0);
+                        SalWheelMouseEvent aWheel{};
+                        aWheel.mnTime = now;
+                        aWheel.mnX = cx;
+                        aWheel.mnY = cy;
+                        aWheel.mnDelta = tw.deltaY;
+                        aWheel.mnNotchDelta = aWheel.mnDelta > 0 ? 1 : -1;
+                        aWheel.mnScrollLines = 3;
+                        aWheel.mbHorz = false;
+                        aWheel.mnCode = 0;
+                        pTarget->CallCallback(SalEvent::WheelMouse, &aWheel);
+                    }
                     break;
                 }
                 case PURPLE_EV_RESIZE:
-                    pTarget->SetPosSize(0, 0, ev.x, ev.y,
+                    pTarget->SetPosSize(0, 0, ev.arg1, ev.arg2,
                         SAL_FRAME_POSSIZE_WIDTH | SAL_FRAME_POSSIZE_HEIGHT);
                     m_surface.markFullDirty();
                     break;
                 case PURPLE_EV_CLOSE:
-                    PostEvent(pTarget, nullptr, SalEvent::Close);
+                    pTarget->CallCallback(SalEvent::Close, nullptr);
                     break;
-                case PURPLE_EV_FOCUS_IN:
-                    PostEvent(pTarget, nullptr, SalEvent::GetFocus);
-                    break;
-                case PURPLE_EV_FOCUS_OUT:
-                    PostEvent(pTarget, nullptr, SalEvent::LoseFocus);
+                case PURPLE_EV_FOCUS:
+                    pTarget->CallCallback(ev.arg1 ? SalEvent::GetFocus : SalEvent::LoseFocus, nullptr);
                     break;
                 default:
                     break;
@@ -197,7 +276,21 @@ public:
     bool DoYield(bool bWait, bool bHandleAllCurrentEvents) override
     {
         pumpPurpleOSEvents();
-        const bool bWasEvent = SvpSalInstance::DoYield(bWait, bHandleAllCurrentEvents);
+        bool bWasEvent = SvpSalInstance::DoYield(false, bHandleAllCurrentEvents);
+        if (!bWasEvent && bWait && IsMainThread())
+        {
+            {
+                SolarMutexReleaser aReleaser;
+                struct timespec ts { 0, 15000000 };
+                nanosleep(&ts, nullptr);
+            }
+            pumpPurpleOSEvents();
+            bWasEvent = SvpSalInstance::DoYield(false, bHandleAllCurrentEvents);
+        }
+        else if (!bWasEvent && bWait)
+        {
+            bWasEvent = SvpSalInstance::DoYield(true, bHandleAllCurrentEvents);
+        }
         m_appBar.syncIfDirty();
         presentActiveFrame();
         return bWasEvent;

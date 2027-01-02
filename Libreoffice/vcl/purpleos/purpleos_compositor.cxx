@@ -92,27 +92,39 @@ bool CompositorSurface::presentArgb32(
     if (!m_dirty)
         return true;
 
-    const size_t pixelCount = static_cast<size_t>(width) * static_cast<size_t>(height);
+    uint32_t dstW = width;
+    uint32_t dstH = height;
+    uint32_t winW = 0, winH = 0;
+    if (purpleos_window_size(&winW, &winH) >= 0 && winW > 0 && winH > 0)
+    {
+        dstW = winW;
+        dstH = winH;
+    }
+
+    const size_t pixelCount = static_cast<size_t>(dstW) * static_cast<size_t>(dstH);
     if (m_packed.size() != pixelCount)
         m_packed.resize(pixelCount);
 
-    const uint32_t rowBytes = width * 4;
-    if (strideBytes == rowBytes)
+    if (dstW == width && dstH == height && strideBytes == width * 4)
     {
         std::memcpy(m_packed.data(), srcBytes, pixelCount * 4);
     }
     else
     {
-        for (uint32_t row = 0; row < height; ++row)
+        std::fill(m_packed.begin(), m_packed.end(), 0xff1e1e2eU);
+        const uint32_t copyW = std::min(width, dstW);
+        const uint32_t copyH = std::min(height, dstH);
+        const uint32_t copyBytes = copyW * 4;
+        for (uint32_t row = 0; row < copyH; ++row)
         {
             std::memcpy(
-                m_packed.data() + static_cast<size_t>(row) * width,
+                m_packed.data() + static_cast<size_t>(row) * dstW,
                 srcBytes + static_cast<size_t>(row) * strideBytes,
-                rowBytes);
+                copyBytes);
         }
     }
 
-    const int64_t r = purpleos_window_present(m_packed.data(), width, height);
+    const int64_t r = purpleos_window_present(m_packed.data(), dstW, dstH);
     if (r >= 0)
     {
         m_dirty = false;

@@ -5,45 +5,57 @@
 
 extern "C" {
 
+static uint64_t g_window_handle = 1;
+
 int64_t purpleos_window_create(uint32_t width, uint32_t height, const char* title)
 {
-    return purpleos_syscall3(
+    int64_t existing = purpleos_syscall3(PURPLE_SYS_WINDOW_SIZE, g_window_handle, 0, 0);
+    if (existing > 0)
+        return static_cast<int64_t>(g_window_handle);
+    int64_t h = purpleos_syscall3(
         PURPLE_SYS_WINDOW_CREATE,
+        reinterpret_cast<uint64_t>(title ? title : "LibreOffice"),
         static_cast<uint64_t>(width),
-        static_cast<uint64_t>(height),
-        reinterpret_cast<uint64_t>(title));
+        static_cast<uint64_t>(height));
+    if (h > 0)
+        g_window_handle = static_cast<uint64_t>(h);
+    return h;
 }
 
 int64_t purpleos_window_close(void)
 {
-    return purpleos_syscall3(PURPLE_SYS_WINDOW_CLOSE, 0, 0, 0);
+    return purpleos_syscall3(PURPLE_SYS_WINDOW_CLOSE, g_window_handle, 0, 0);
 }
 
 int64_t purpleos_window_present(const uint32_t* argb32_pixels, uint32_t width, uint32_t height)
 {
+    const uint64_t byte_len = static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * 4ULL;
     return purpleos_syscall3(
         PURPLE_SYS_WINDOW_PRESENT,
+        g_window_handle,
         reinterpret_cast<uint64_t>(argb32_pixels),
-        static_cast<uint64_t>(width),
-        static_cast<uint64_t>(height));
+        byte_len);
 }
 
 int64_t purpleos_window_poll(struct PurpleOSEvent* out_event)
 {
     return purpleos_syscall3(
         PURPLE_SYS_WINDOW_POLL,
+        g_window_handle,
         reinterpret_cast<uint64_t>(out_event),
-        sizeof(*out_event),
         0);
 }
 
 int64_t purpleos_window_size(uint32_t* out_w, uint32_t* out_h)
 {
-    return purpleos_syscall3(
-        PURPLE_SYS_WINDOW_SIZE,
-        reinterpret_cast<uint64_t>(out_w),
-        reinterpret_cast<uint64_t>(out_h),
-        0);
+    int64_t packed = purpleos_syscall3(PURPLE_SYS_WINDOW_SIZE, g_window_handle, 0, 0);
+    if (packed <= 0)
+        return packed < 0 ? packed : -1;
+    if (out_w)
+        *out_w = static_cast<uint32_t>(static_cast<uint64_t>(packed) >> 32);
+    if (out_h)
+        *out_h = static_cast<uint32_t>(static_cast<uint64_t>(packed) & 0xFFFFFFFFULL);
+    return 0;
 }
 
 uint64_t purpleos_ticks_ms(void)

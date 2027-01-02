@@ -561,6 +561,10 @@ static const Pair nl_language_list[] = {
 
 rtl_TextEncoding osl_getTextEncodingFromLocale( rtl_Locale * pLocale )
 {
+#if defined(PURPLEOS)
+    (void)pLocale;
+    return RTL_TEXTENCODING_UTF8;
+#else
     const Pair *language=nullptr;
 
     char  locale_buf[64] = "";
@@ -617,6 +621,7 @@ rtl_TextEncoding osl_getTextEncodingFromLocale( rtl_Locale * pLocale )
         return language->value;
 
     return RTL_TEXTENCODING_DONTKNOW;
+#endif
 }
 
 /*****************************************************************************

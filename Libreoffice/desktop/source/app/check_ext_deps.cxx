@@ -402,25 +402,23 @@ bool Desktop::CheckExtensionDependencies()
 
 void Desktop::SynchronizeExtensionRepositories(bool bCleanedExtensionCache, Desktop* pDesktop)
 {
-    const uno::Reference< uno::XComponentContext >& context(
-        comphelper::getProcessComponentContext());
-    uno::Reference< ucb::XCommandEnvironment > silent(
-        new SilentCommandEnv(context, pDesktop));
-    if (bCleanedExtensionCache) {
-        deployment::ExtensionManager::get(context)->reinstallDeployedExtensions(
-            true, u"user"_ustr, Reference<task::XAbortChannel>(), silent);
-#if !HAVE_FEATURE_MACOSX_SANDBOX
-        if (!comphelper::LibreOfficeKit::isActive())
-            task::OfficeRestartManager::get(context)->requestRestart(
-                silent->getInteractionHandler());
+    try {
+        const uno::Reference< uno::XComponentContext >& context(
+            comphelper::getProcessComponentContext());
+        uno::Reference< ucb::XCommandEnvironment > silent(
+            new SilentCommandEnv(context, pDesktop));
+        if (bCleanedExtensionCache) {
+            deployment::ExtensionManager::get(context)->reinstallDeployedExtensions(
+                true, u"user"_ustr, Reference<task::XAbortChannel>(), silent);
+#if !HAVE_FEATURE_MACOSX_SANDBOX && !defined(PURPLEOS)
+            if (!comphelper::LibreOfficeKit::isActive())
+                task::OfficeRestartManager::get(context)->requestRestart(
+                    silent->getInteractionHandler());
 #endif
-    } else {
-        // reinstallDeployedExtensions above already calls syncRepositories internally
-
-        // Force syncing repositories on startup. There are cases where the extension
-        // registration becomes invalid which leads to extensions not starting up, although
-        // installed and active. Syncing extension repos on startup fixes that.
-        dp_misc::syncRepositories(/*force=*/true, silent);
+        } else {
+            dp_misc::syncRepositories(/*force=*/true, silent);
+        }
+    } catch (const uno::Exception&) {
     }
 }
 

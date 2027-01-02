@@ -34,7 +34,7 @@
 
 namespace {
 
-#if !(defined ANDROID || defined __EMSCRIPTEN__)
+#if !(defined ANDROID || defined __EMSCRIPTEN__ || defined PURPLEOS)
 OUString get_this_libpath() {
     static OUString s_uri = []() {
         OUString uri;
@@ -63,6 +63,8 @@ OUString cppu::getUnoIniUri() {
     OUString uri("file:///assets/program");
 #elif defined(__EMSCRIPTEN__)
     OUString uri("file:///instdir/program");
+#elif defined(PURPLEOS)
+    OUString uri("file:///lo/program");
 #else
     OUString uri(get_this_libpath());
 #ifdef MACOSX

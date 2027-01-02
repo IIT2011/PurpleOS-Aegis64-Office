@@ -2613,9 +2613,6 @@ void Desktop::ShowBackingComponent(Desktop * progress)
     if (!xContainerWindow.is())
         return;
 
-    // set the WindowExtendedStyle::Document style. Normally, this is done by the TaskCreator service when a "_blank"
-    // frame/window is created. Since we do not use the TaskCreator here, we need to mimic its behavior,
-    // otherwise documents loaded into this frame will later on miss functionality depending on the style.
     VclPtr<vcl::Window> pContainerWindow = VCLUnoHelper::GetWindow( xContainerWindow );
     SAL_WARN_IF( !pContainerWindow, "desktop.app", "Desktop::Main: no implementation access to the frame's container window!" );
     pContainerWindow->SetExtendedStyle( pContainerWindow->GetExtendedStyle() | WindowExtendedStyle::Document );
@@ -2625,9 +2622,6 @@ void Desktop::ShowBackingComponent(Desktop * progress)
     }
 
     Reference< XController > xStartModule = StartModule::createWithParentWindow( xContext, xContainerWindow);
-    // Attention: You MUST(!) call setComponent() before you call attachFrame().
-    // Because the backing component set the property "IsBackingMode" of the frame
-    // to true inside attachFrame(). But setComponent() resets this state every time ...
     xBackingFrame->setComponent(Reference< XWindow >(xStartModule, UNO_QUERY), xStartModule);
     if (progress != nullptr)
     {

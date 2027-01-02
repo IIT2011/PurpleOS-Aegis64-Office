@@ -341,8 +341,9 @@ oslFileError SAL_CALL osl_getDirectoryItem(rtl_uString* ustrFileURL, oslDirector
         return osl_File_E_INVAL;
 
     osl_error = osl::detail::convertUrlToPathname(OUString::unacquired(&ustrFileURL), &strSystemPath);
-    if (osl_error != osl_File_E_None)
+    if (osl_error != osl_File_E_None) {
         return osl_error;
+    }
 
     osl_systemPathRemoveSeparator(strSystemPath.pData);
 
